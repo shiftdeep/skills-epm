@@ -1,6 +1,9 @@
 # skills-epm
 
-Agent skills for security engineering work.
+**EPM — Ex Post Machina.** Agent skills for the work that happens *after* the
+attack: turning source code into a threat model, deriving the engagement
+objectives that make a penetration test worth running, and turning the result
+into a deliverable a customer can act on.
 
 Each skill lives in its own directory under `skills/` and is self-contained: a
 `SKILL.md` that the agent reads, plus the scripts, templates, assets and
@@ -8,7 +11,12 @@ references it needs.
 
 | Skill | What it does |
 |---|---|
-| [`skills/pentest-report`](skills/pentest-report) | Turns raw findings into a finished, single-file interactive HTML penetration-test report — executive summary, KPIs, charts, attack chains, the consolidated finding set with sanitised evidence, a prioritised remediation plan and a completeness appendix. |
+| [`skills/b2w`](skills/b2w) | **Code to threat model.** Parallel white-box code review that produces a findings inventory with evidence chains, then derives the penetration-test objectives — 5–15 reachable end states in Tier A/B/C — that define what a successful engagement should reach. |
+| [`skills/pentest-report`](skills/pentest-report) | **Findings to deliverable.** Turns raw findings into a finished, single-file interactive HTML penetration-test report — executive summary, KPIs, charts, attack chains, the consolidated finding set with sanitised evidence, a prioritised remediation plan and a completeness appendix. |
+
+The two fit together: **b2w** decides *what to test and what success looks
+like*, **pentest-report** decides *how the result is written down and handed
+over*.
 
 ## Install a skill
 
@@ -16,7 +24,9 @@ Copy the skill directory into your agent's skill folder:
 
 ```bash
 # pi / Claude Code
+cp -R skills/b2w          ~/.pi/agent/skills/          # pi
 cp -R skills/pentest-report ~/.pi/agent/skills/          # pi
+cp -R skills/b2w          ~/.claude/skills/             # Claude Code
 cp -R skills/pentest-report ~/.claude/skills/             # Claude Code
 ```
 
@@ -24,7 +34,7 @@ Then restart the agent (or run `/reload` in pi) so it discovers the skill.
 
 ## Requirements
 
-`pentest-report` needs Python 3 with `PyYAML` and `markdown`:
+**`pentest-report`** — Python 3 with `PyYAML` and `markdown`:
 
 ```bash
 pip install pyyaml markdown
@@ -33,7 +43,47 @@ pip install pyyaml markdown
 The output HTML is fully self-contained — no CDN, no build step, no server. The
 font and the background image are embedded as data URIs at build time.
 
-## Using the pentest-report skill
+**`b2w`** — bash and Python 3, plus `git` for the target repository. The lane
+workers shell out to the agent CLI that is present, so the phase scripts expect
+the agent's own command to be on `PATH`.
+
+## Using `b2w`
+
+```bash
+cd /path/to/target/repo
+
+/path/to/skills/b2w/scripts/run.sh --output-dir ./b2w-reports
+```
+
+Result — two files in `./b2w-reports/`, prefixed with the repository name:
+
+| File | Content |
+|---|---|
+| `<repo>-insights.md` | Executive summary, architecture map, attack surface, sanitisation/validation map, auth and authz model, data protection, AI/LLM surface, architecture gaps, ranked findings with `file:line` + snippet + reproduction recipe, and the gaps that still need verification. |
+| `<repo>-goals.md` | Threat landscape, chain map, and the engagement objectives: Tier A (complete compromise), Tier B (material bounded impact), Tier C (incremental footholds) — each outcome-shaped, evidence-linked and traced back to a finding. |
+
+Every finding carries `file:line`, a verbatim snippet and a reproduction
+recipe; secrets are recorded as type and location, never as values. Every file
+in the target belongs to exactly one review lane — coverage is a contract, not
+an aspiration.
+
+Run the phases individually when you need to intervene:
+
+```bash
+scripts/scout.sh
+scripts/plan_lanes.py --repo . --out ./.b2w
+scripts/run_lanes.sh --workdir ./.b2w --concurrency 6
+scripts/merge_fragments.py --workdir ./.b2w
+scripts/assemble_report.py --workdir ./.b2w --out insights.md --notes notes.md
+scripts/verify_assessment.py --workdir ./.b2w --report insights.md
+scripts/generate_goals.py --insights insights.md --repo myapp --out goals.md
+```
+
+Sections that need human judgement (executive summary, application
+description, architecture map, trust boundaries) are supplied through a notes
+file — see `skills/b2w/references/worker-brief.md`.
+
+## Using `pentest-report`
 
 ```bash
 cd skills/pentest-report
@@ -57,8 +107,13 @@ The input document is one YAML (or JSON) file with four keys — `meta`,
 A complete two-finding example is in
 [`skills/pentest-report/examples/example-report.yaml`](skills/pentest-report/examples/example-report.yaml).
 
+The finding set is consolidated by root cause, and every raw finding of the
+engagement appears either in a consolidated finding or in the appendix list of
+excluded ones — a source count that does not add up is the first thing an
+auditor checks.
+
 ## Contributing
 
-Keep the skill self-contained, run `scripts/selftest.py` before pushing, and
-update the skill's `SKILL.md` in the same commit as the change — it is the
-document the agent reads first.
+Keep each skill self-contained, run its own checks before pushing
+(`scripts/selftest.py` for `pentest-report`), and update the skill's `SKILL.md`
+in the same commit as the change — it is the document the agent reads first.
