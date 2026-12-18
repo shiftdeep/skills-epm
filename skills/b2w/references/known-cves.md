@@ -223,6 +223,29 @@ conversion is a reading exercise, not a pipeline:
 4. `patched: true` for everything the tracker marks as fixed or remediated,
    or omit those entries.
 
+## The other door: findings, not CVEs
+
+The CVE feed and a finding hand-off are two different inputs to the same vvah
+pipeline, and neither replaces the other.
+
+| Input | What it is | What vvah does with it |
+|---|---|---|
+| `inputs/known_cves.json` | CVEs *already known* to be in the code, before any scan | S3 joins it against the code it decomposes into investigation units and raises the threat likelihood of every unit that touches a vulnerable call site |
+| a finding hand-off | findings *already found*, as `vvaharness.models.Finding` objects | S4 is seeded with them, and the resumed scan runs S5 (coordinate check), S6 (verification), S7 (dedup), S8 (chaining) and S9 (report) on those findings instead of running discovery |
+
+[deepsast](https://github.com/shiftdeep/deepsast) produces the second one:
+every scan writes `findings.vvah.json` next to its report — a JSON array of
+findings in vvah's own shape, one entry per finding from every scanner, with
+a `findings.vvah.dropped.json` audit trail for anything that could not be
+placed — and `scripts/vvah_handoff.py` injects them into a vvah scan. Its
+contract, and the rules a hand-off has to follow (a fresh empty state
+directory, a profile with no `sandbox:` block, always resume), are in the
+deepsast documentation: `docs/vvah.md`.
+
+So the pair works like this: **b2w says what is known** (the CVE feed),
+**deepsast says what the scanners found** (the finding hand-off), and vvah
+verifies, chains and reports both.
+
 ## Checks before handing the file over
 
 ```bash
@@ -255,3 +278,4 @@ CVEs that are genuinely known, so the scan does not re-derive them.
 - `scripts/emit_known_cves.py` — build the feed from the assessment
 - `inputs/known_cves.example.json` — a filled example
 - [vvah integrations](https://github.com/visa/visa-vulnerability-agentic-harness/blob/main/docs/integrations.md) — upstream hand-off documentation
+- [deepsast → vvah](https://github.com/shiftdeep/deepsast/blob/main/docs/vvah.md) — the finding hand-off: `findings.vvah.json` and the rules of the injection

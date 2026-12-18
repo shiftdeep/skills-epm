@@ -104,6 +104,25 @@ vulnerability tracker) and the two rules that make the feed useful —
 source files over manifests, fixed CVEs marked or omitted — are in
 [`skills/b2w/references/known-cves.md`](skills/b2w/references/known-cves.md).
 
+### Findings → vvah
+
+The CVE feed is one of two doors into a vvah scan. The other is a **finding
+hand-off**, and [deepsast](https://github.com/shiftdeep/deepsast) produces
+it: every scan writes `findings.vvah.json` next to its report — a JSON array
+of findings in vvah's own shape (`vvaharness.models.Finding`), one entry per
+finding from every scanner — plus `findings.vvah.dropped.json`, the audit
+trail of what could not be placed and why. `scripts/vvah_handoff.py` injects
+them into a vvah scan and resumes it, so the scan verifies, dedups, chains
+and reports what deepsast found instead of running model discovery.
+
+The contract, and the rules a hand-off has to follow — a fresh empty state
+directory, a profile with no `sandbox:` block, always resume — are documented
+in the deepsast repository: [`docs/vvah.md`](https://github.com/shiftdeep/deepsast/blob/main/docs/vvah.md).
+
+The two doors complement each other: **b2w says what is known** (the CVE
+feed), **deepsast says what the scanners found** (the finding hand-off), and
+vvah verifies, chains and reports both.
+
 ## Using `pentest-report`
 
 ```bash
