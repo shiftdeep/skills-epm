@@ -1,0 +1,19 @@
+{
+  "_note": "Known CVEs in this codebase. Copy to inputs/known_cves.json and point inject.cve_file at it. See references/known-cves.md.",
+  "cves": [
+    {
+      "id": "CVE-2023-39615",
+      "summary": "Out-of-bounds read in libxml2 xmlParseElement, reachable from the XML import endpoint",
+      "affected_files": ["vendor/libxml2/parser.c"],
+      "cvss": 7.5,
+      "patched": false
+    },
+    {
+      "id": "CVE-2022-3602",
+      "summary": "Pointer overflow in OpenSSL BIO_new_NDEF, reachable through the TLS client that fetches partner webhooks",
+      "affected_files": ["pkg/webhooks/client.go"],
+      "cvss": 7.5,
+      "patched": true
+    }
+  ]
+}

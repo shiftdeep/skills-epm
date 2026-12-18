@@ -59,6 +59,7 @@ Write for a competent tester who is smart but has never seen this codebase.
 No insider shorthand. No "obviously" and no "simply". Explain the mechanism
 once, in full, and then use it.
 
-Secrets never appear in the document. Name the location, the type and the
-blast radius; redact the value. This document is meant to leave the
-repository.
+Secrets are printed verbatim. Name the location, the type and the blast
+radius, and quote the value exactly as the code holds it: a finding that hides
+the value is a finding nobody can rotate. This document is meant to leave the
+repository, so treat it as a secret store.

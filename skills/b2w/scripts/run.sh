@@ -12,6 +12,8 @@
 #   --max-files-per-lane <n>   Files per lane (default: 90)
 #   --concurrency <n>          Parallel workers (default: 6)
 #   --notes <file>             Judgment sections file (optional)
+#   --scanner <file>           Scanner report to fold into the CVE feed (grype/trivy JSON, optional)
+#   --omit-patched             Drop already-patched CVEs from the feed
 #   --help                     Show help
 
 set -uo pipefail
@@ -24,6 +26,8 @@ MAX_MODULE_LANES=6
 MAX_FILES_PER_LANE=90
 CONCURRENCY=6
 NOTES_FILE=""
+SCANNER_FILE=""
+OMIT_PATCHED=0
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -56,6 +60,14 @@ while [[ $# -gt 0 ]]; do
       NOTES_FILE="$2"
       shift 2
       ;;
+    --scanner)
+      SCANNER_FILE="$2"
+      shift 2
+      ;;
+    --omit-patched)
+      OMIT_PATCHED=1
+      shift
+      ;;
     --help)
       grep '^# ' "$0" | sed 's/^# //'
       exit 0
@@ -86,6 +98,7 @@ cd "$REPO_PATH" || { echo "ERROR: cannot cd to $REPO_PATH" >&2; exit 1; }
 REPO_NAME=$(basename "$(pwd)")
 INSIGHTS_FILE="${REPO_NAME}-insights.md"
 GOALS_FILE="${REPO_NAME}-goals.md"
+CVES_FILE="${REPO_NAME}-known_cves.json"
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "B2W Code→Threat Model Pipeline"
@@ -99,11 +112,11 @@ echo ""
 mkdir -p "$OUTPUT_DIR" || { echo "ERROR: cannot create output dir" >&2; exit 1; }
 
 # Phase 0: Scout
-echo "[0/7] Scout..."
+echo "[0/8] Scout..."
 "$SCRIPT_DIR/scout.sh" > /dev/null 2>&1 || { echo "ERROR: scout failed" >&2; exit 1; }
 
 # Phase 1: Plan lanes
-echo "[1/7] Plan lanes..."
+echo "[1/8] Plan lanes..."
 python3 "$SCRIPT_DIR/plan_lanes.py" \
   --repo . \
   --out "$WORKDIR" \
@@ -112,20 +125,28 @@ python3 "$SCRIPT_DIR/plan_lanes.py" \
   > /dev/null 2>&1 || { echo "ERROR: lane planning failed" >&2; exit 1; }
 
 # Phase 2: Run workers
-echo "[2/7] Run workers..."
+echo "[2/8] Run workers..."
 "$SCRIPT_DIR/run_lanes.sh" \
   --workdir "$WORKDIR" \
   --concurrency "$CONCURRENCY" \
   > /dev/null 2>&1 || { echo "ERROR: workers failed" >&2; exit 1; }
 
 # Phase 3: Merge
-echo "[3/7] Merge findings..."
+echo "[3/8] Merge findings..."
 python3 "$SCRIPT_DIR/merge_fragments.py" \
   --workdir "$WORKDIR" \
   > /dev/null 2>&1 || { echo "ERROR: merge failed" >&2; exit 1; }
 
-# Phase 4: Assemble insights
-echo "[4/7] Assemble insights..."
+# Phase 4: Known-CVE feed (the vvah inputs/known_cves.json format)
+echo "[4/8] Emit known-CVE feed..."
+KNOWN_CVES_ARGS=(--workdir "$WORKDIR" --out "$WORKDIR/known_cves.json")
+[ -n "$SCANNER_FILE" ] && KNOWN_CVES_ARGS+=(--scanner "$SCANNER_FILE")
+[ "$OMIT_PATCHED" = "1" ] && KNOWN_CVES_ARGS+=(--omit-patched)
+python3 "$SCRIPT_DIR/emit_known_cves.py" "${KNOWN_CVES_ARGS[@]}" \
+  > /dev/null 2>&1 || { echo "ERROR: known-CVE emission failed" >&2; exit 1; }
+
+# Phase 5: Assemble insights
+echo "[5/8] Assemble insights..."
 if [ -n "$NOTES_FILE" ] && [ -f "$NOTES_FILE" ]; then
   python3 "$SCRIPT_DIR/assemble_report.py" \
     --workdir "$WORKDIR" \
@@ -139,27 +160,29 @@ else
     > /dev/null 2>&1 || { echo "ERROR: assembly failed" >&2; exit 1; }
 fi
 
-# Phase 5: Verify insights
-echo "[5/7] Verify insights..."
+# Phase 6: Verify insights
+echo "[6/8] Verify insights..."
 python3 "$SCRIPT_DIR/verify_assessment.py" \
   --workdir "$WORKDIR" \
   --report "$INSIGHTS_FILE" \
   > /dev/null 2>&1 || { echo "ERROR: verification failed" >&2; exit 1; }
 
-# Phase 6: Generate goals
-echo "[6/7] Generate goals..."
+# Phase 7: Generate goals
+echo "[7/8] Generate goals..."
 python3 "$SCRIPT_DIR/generate_goals.py" \
   --insights "$INSIGHTS_FILE" \
   --repo "$REPO_NAME" \
   --out "$GOALS_FILE" \
   > /dev/null 2>&1 || { echo "ERROR: goals generation failed" >&2; exit 1; }
 
-# Phase 7: Deploy
-echo "[7/7] Deploy..."
+# Phase 8: Deploy
+echo "[8/8] Deploy..."
 cp "$INSIGHTS_FILE" "$OUTPUT_DIR/$INSIGHTS_FILE" || \
   { echo "ERROR: failed to copy insights" >&2; exit 1; }
 cp "$GOALS_FILE" "$OUTPUT_DIR/$GOALS_FILE" || \
   { echo "ERROR: failed to copy goals" >&2; exit 1; }
+cp "$WORKDIR/known_cves.json" "$OUTPUT_DIR/$CVES_FILE" || \
+  { echo "ERROR: failed to copy the known-CVE feed" >&2; exit 1; }
 
 echo ""
 echo "✓ Done"
@@ -167,3 +190,4 @@ echo ""
 echo "Outputs:"
 echo "  $OUTPUT_DIR/$INSIGHTS_FILE"
 echo "  $OUTPUT_DIR/$GOALS_FILE"
+echo "  $OUTPUT_DIR/$CVES_FILE"

@@ -259,11 +259,32 @@ def dedupe(findings: list[dict]) -> tuple[list[dict], list[dict]]:
         if finding.get("confidence") == "confirmed":
             existing["confidence"] = "confirmed"
 
+        # Union the CVE ids: two lanes reporting the same defect may cite
+        # different identifiers, and the known-CVE feed needs both.
+        cve_ids = list(dict.fromkeys(
+            [str(x) for x in _cve_ids(existing)] + [str(x) for x in _cve_ids(finding)]
+        ))
+        if cve_ids:
+            existing["cve"] = cve_ids
+            existing.pop("cves", None)
+
         lanes = existing.setdefault("_lanes", [])
         if finding.get("_lane") not in lanes:
             lanes.append(finding.get("_lane"))
 
     return survivors, merge_log
+
+
+def _cve_ids(finding: dict) -> list[str]:
+    """The CVE ids a finding cites, from either the `cve` or the `cves` field."""
+    value = finding.get("cve") or finding.get("cves")
+    if not value:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    return []
 
 
 def cross_lane_duplicates(findings: list[dict]) -> list[dict]:

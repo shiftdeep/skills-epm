@@ -4,7 +4,7 @@ description: >
   Source-code security assessment with auto-derived penetration test goals.
   Performs parallel code review to identify vulnerabilities (Tier A complete compromise, Tier B material, Tier C incremental),
   produces findings inventory with evidence chains, and derives engagement objectives (5–15 reachable end states).
-  Outputs two Markdown files: insights (assessment, findings, attack surface) and goals (pentest scope, evidence-linked objectives).
+  Outputs two Markdown files — insights (assessment, findings, attack surface) and goals (pentest scope, evidence-linked objectives) — plus a known-CVE feed (inputs/known_cves.json) for handoff to the vvah scan.
   Use for white-box assessment, threat modeling, penetration test scoping, or red-team planning.
 ---
 
@@ -19,7 +19,13 @@ Turn source code into a **threat model** (what's there) and **engagement scope**
 1. **insights.md** — White-box assessment (findings, attack surface, evidence)
 2. **goals.md** — Engagement objectives (5–15 reachable end states, Tier A/B/C)
 
-Both files:
+**One hand-off artifact:**
+
+3. **known_cves.json** — the CVEs already known in this codebase, in the vvah
+   `inputs/known_cves.json` format, so a scan does not re-derive them
+   (`references/known-cves.md`)
+
+Both Markdown files:
 - Include evidence chains: `file:line` → code snippet → reproduction recipe
 - Support multiple targets in one directory (repo-name prefixed)
 - Go to `--output-dir` (required, no defaults)
@@ -35,8 +41,9 @@ cd /path/to/target/repo
 Result:
 ```
 ./b2w-reports/
-├── <repo>-insights.md   # Findings, attack surface, evidence
-└── <repo>-goals.md      # Pentest objectives by impact tier
+├── <repo>-insights.md      # Findings, attack surface, evidence
+├── <repo>-goals.md         # Pentest objectives by impact tier
+└── <repo>-known_cves.json  # Known CVEs, vvah feed format
 ```
 
 ## Workflow
@@ -47,10 +54,11 @@ Result:
 | 1. Plan lanes | Partition source tree deterministically | lanes.json |
 | 2. Workers | Parallel code review (isolated context per lane) | findings per lane |
 | 3. Merge | Deduplicate, rank, corroborate findings | merged.json |
-| 4. Assemble | Build insights document from merged findings | insights.md |
-| 5. Verify | Gate: check evidence, file:line, recipes | pass/fail |
-| 6. Goals | Derive objectives from findings (Tier A/B/C) | goals.md |
-| 7. Deploy | Copy to output directory (repo-name prefix) | done |
+| 4. Known CVEs | Fold CVE references into the vvah feed | known_cves.json |
+| 5. Assemble | Build insights document from merged findings | insights.md |
+| 6. Verify | Gate: check evidence, file:line, recipes | pass/fail |
+| 7. Goals | Derive objectives from findings (Tier A/B/C) | goals.md |
+| 8. Deploy | Copy to output directory (repo-name prefix) | done |
 
 ## Running
 
@@ -72,6 +80,7 @@ scripts/scout.sh
 scripts/plan_lanes.py --repo . --out ./.b2w
 scripts/run_lanes.sh --workdir ./.b2w --concurrency 6
 scripts/merge_fragments.py --workdir ./.b2w
+scripts/emit_known_cves.py --workdir ./.b2w --out known_cves.json
 scripts/assemble_report.py --workdir ./.b2w --out insights.md --notes notes.md
 scripts/verify_assessment.py --workdir ./.b2w --report insights.md
 scripts/generate_goals.py --insights insights.md --repo myapp --out goals.md
@@ -129,6 +138,28 @@ Each goal has:
 - **Evidence**: Non-destructive artifact (shell, row count, token)
 - **Source**: Finding ID + file:line verified against code
 
+### known_cves.json
+
+The CVEs already known in this codebase, in the format vvah reads at
+`inputs/known_cves.json`:
+
+| Field | Meaning |
+|-------|---------|
+| `id` | CVE identifier — the join key (`CVE-2024-12345`, `GHSA-…`) |
+| `summary` | One specific line: what the vulnerability is and where it bites |
+| `affected_files` | Repo-relative paths of the files that reach the vulnerable code |
+| `cvss` | Base score 0.0–10.0, or omitted when unknown |
+| `patched` | `true` when already fixed in this codebase |
+
+**Rules:**
+- `affected_files` holds **source files that call the vulnerable function**,
+  not the manifest that records the dependency
+- Fixed CVEs are marked `"patched": true` or left out — an unpatched entry
+  raises the threat likelihood of the units that match it
+- Build it with `scripts/emit_known_cves.py`, or convert scanner output
+  (Grype, Trivy, Snyk, Dependabot, a tracker) — recipes in
+  `references/known-cves.md`
+
 ## Command-line options
 
 ```bash
@@ -144,6 +175,8 @@ scripts/run.sh [options]
 | `--max-files-per-lane <n>` | `90` | Hard cap per lane |
 | `--concurrency <n>` | `6` | Parallel workers |
 | `--notes <file>` | (none) | Judgment sections file |
+| `--scanner <file>` | (none) | Scanner report (grype/trivy JSON) to fold into the CVE feed |
+| `--omit-patched` | off | Drop already-patched CVEs from the feed |
 | `--help` | — | Show help |
 
 ## Notes file (optional)
@@ -190,7 +223,7 @@ It processes ...
 2. **Never invent paths** — Read the code, don't guess
 3. **Quote verbatim** — Trim, don't paraphrase
 4. **Defend defenders** — Record confirmed controls
-5. **Redact secrets** — Type + location, never values
+5. **Print secrets verbatim** — Type, location and the value as the code holds it
 6. **Be precise** — Code *does* this vs. reader *might assume*
 7. **Coverage is a contract** — Every file: exactly one lane, zero skips
 
@@ -243,3 +276,5 @@ The new `run.sh` and `generate_goals.py` are optional convenience wrappers.
 - **Goal framing principles** → pt-goals skill
 - **Scanner integration** → SAST/SCA tools folder in this skill
 - **Language playbooks** → `references/` folder in this skill
+- **Known-CVE feed** → `references/known-cves.md`
+- **vvah hand-off** → [Integrations → Verify findings you already have](https://github.com/visa/visa-vulnerability-agentic-harness/blob/main/docs/integrations.md#verify-findings-you-already-have-mode-b)

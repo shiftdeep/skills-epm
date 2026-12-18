@@ -25,9 +25,11 @@ code**. That constraint drives everything below:
 4. **Separate what the code does from what a reader might assume.** If a
    control exists, say so — a defended area is a result, and the assessor
    needs to know it so they do not spend a week on it.
-5. **Secrets never appear in your output.** Name the location, the type and
-   the blast radius; redact the value. The output is meant to be shared with
-   an external assessor.
+5. **Secrets are printed verbatim.** Name the location, the type and the
+   blast radius, and quote the value exactly as the code holds it. A finding
+   that hides the value is a finding nobody can rotate. The output is meant to
+   be shared with an external assessor, so treat it as a secret store: keep it
+   out of tickets, chat and logs.
 6. **Read `CONTEXT.md`** before you start. It carries the fingerprint and the
    facts every worker in this run shares; do not re-derive them.
 7. **Stay inside your lane.** Reading a file outside the lane to trace a call
@@ -113,6 +115,7 @@ the contract the merge step reads; keep the field names exactly.
       "confidence": "confirmed | likely | needs verification",
       "reachability": "unauthenticated | any authenticated user | staff | privileged | internal | requires chain",
       "category": "e.g. injection, broken object-level authorization, secret exposure",
+      "cve": ["CVE-2024-12345"],
       "cwe": ["CWE-89"],
       "owasp": ["A03:2021-Injection"],
       "locations": ["api/main.go:12"],
@@ -139,6 +142,13 @@ the contract the merge step reads; keep the field names exactly.
 An empty `findings` array is a valid and useful answer. A missing key is not:
 the merge step rejects a fragment whose findings lack `title`, `severity` or
 `locations`.
+
+`cve` is optional. Set it when the finding is about a published CVE — a
+vulnerable dependency that your code actually reaches, or a defect that has
+an assigned identifier. The merge step folds these into the known-CVE feed
+(`references/known-cves.md`), which hands the CVEs to a vvah scan so it
+does not re-derive them. Quote the CVE id in the prose too: the free-text
+scan is the fallback for workers that did not set the field.
 
 ## Severity
 
